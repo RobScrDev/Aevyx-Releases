@@ -1,0 +1,17 @@
+import { config } from './config.js';
+const $=id=>document.getElementById(id);
+let client=null,user=null,device=null,busy=false,renderEpoch=0;
+const tell=s=>{$('message').textContent=s};
+function showLogin(){$('loginMessage').textContent=client?'Choisis un fournisseur.':'Authentification non configurée : aperçu uniquement.';$('login').showModal()}
+$('navLogin').onclick=showLogin;$('heroLogin').onclick=showLogin;$('closeLogin').onclick=()=>$('login').close();$('heroDash').onclick=()=>$('dashboard').scrollIntoView({behavior:'smooth'});
+async function render(){ const epoch=++renderEpoch; $('mode').textContent=user?'Connecté':'Aperçu';$('account').textContent=user?'Connecté':'Non connecté';$('email').textContent=user?(user.email||'Compte authentifié'):'Connecte-toi avec Google ou Discord.';$('accountAction').textContent=user?'Se déconnecter':'Se connecter';$('navLogin').textContent=user?'Mon compte':'Connexion';$('reset').disabled=true;$('device').textContent='Non associé';$('remaining').textContent=user?'…':'3 / 3';$('download').disabled=true;device=null;let left=user?0:3;$('download').textContent='Téléchargement indisponible';
+if(user){const {data,error}=await client.rpc('aevyx_device_status');if(epoch!==renderEpoch)return;if(error){tell('Statut appareil indisponible.');return}const row=data?.[0];if(row){device=row.device_label;left=row.resets_remaining;$('device').textContent=device||'Non associé';$('remaining').textContent=left+' / 3';$('reset').disabled=!device||left<=0||busy;}}
+document.querySelectorAll('.bars i').forEach((el,i)=>el.classList.toggle('on',i<left));
+if(user&&config.launcherUrl){try{const u=new URL(config.launcherUrl);if(u.protocol==='https:'&&u.hostname==='github.com'&&u.pathname.startsWith('/RobScrDev/Aevyx-Releases/releases/')){$('download').disabled=false;$('download').textContent='Télécharger le launcher'}}catch{}}
+}
+$('accountAction').onclick=async()=>{if(!user)return showLogin();const {error}=await client.auth.signOut();if(error)tell('Déconnexion impossible.');else{user=null;await render()}};
+$('navLogin').onclick=()=>user?$('dashboard').scrollIntoView({behavior:'smooth'}):showLogin();
+for(const provider of ['google','discord'])$(provider).onclick=async()=>{if(!client){$('loginMessage').textContent='Service non configuré.';return}const {error}=await client.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+'/'}});if(error)$('loginMessage').textContent='Connexion indisponible.'};
+$('reset').onclick=async()=>{if(!client||!user||!device||busy||!confirm('Dissocier cet appareil ? Un reset sera utilisé.'))return;busy=true;$('reset').disabled=true;try{const {error}=await client.rpc('aevyx_reset_device');tell(error?'Réinitialisation refusée ou indisponible.':'Appareil dissocié.');}finally{busy=false;await render()}};
+$('download').onclick=()=>{if(!$('download').disabled)location.assign(config.launcherUrl)};
+try{if(config.supabaseUrl&&config.supabasePublishableKey){const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');client=createClient(config.supabaseUrl,config.supabasePublishableKey,{auth:{flowType:'pkce',detectSessionInUrl:true}});client.auth.onAuthStateChange((_event,session)=>{user=session?.user||null;setTimeout(()=>render().catch(()=>tell('Service indisponible.')),0)});const {data}=await client.auth.getSession();user=data.session?.user||null;}await render()}catch{tell('Service de connexion indisponible.')}
